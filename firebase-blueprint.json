@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "AuthorizedUser": {
+      "title": "AuthorizedUser",
+      "description": "Authoritative allowlist record controlling approved university users and their portal role, keyed by lowercase email.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "Normalized lowercase university email address matching the document ID.",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name in the portal.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Portal authorization role.",
+          "enum": ["admin", "auditor", "auditee"]
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the user is currently permitted to access the portal."
+        },
+        "unitName": {
+          "type": "string",
+          "description": "Optional department or administrative unit name.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the authorization record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who last updated this record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "active",
+        "createdAt",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Synced Firebase user profile keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified university email address.",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Verified portal role.",
+          "enum": ["admin", "auditor", "auditee"]
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the user account is active."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest login."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was first synced."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "isActive",
+        "lastLoginAt",
+        "createdAt"
+      ]
+    },
+    "AuditSubmissionRecord": {
+      "title": "AuditSubmissionRecord",
+      "description": "Topic-based audit document submission record for one of the 5 portal categories.",
+      "type": "object",
+      "properties": {
+        "categoryId": {
+          "type": "string",
+          "description": "Canonical category identifier.",
+          "enum": [
+            "workflow",
+            "applications",
+            "regulations",
+            "strategic_plan",
+            "meeting_minutes"
+          ]
+        },
+        "categoryTitleTh": {
+          "type": "string",
+          "description": "Thai title of the audit category.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "description": "Submission workflow status.",
+          "enum": ["not_started", "in_progress", "draft", "submitted"]
+        },
+        "description": {
+          "type": "string",
+          "description": "Summary or details of the submission.",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "links": {
+          "type": "array",
+          "description": "External document links (max 50 items)."
+        },
+        "fileReferences": {
+          "type": "array",
+          "description": "Metadata references for supporting files (max 50 items)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Additional notes.",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Email of the last user who updated this record.",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when submitted (or null if not yet submitted)."
+        }
+      },
+      "required": [
+        "categoryId",
+        "categoryTitleTh",
+        "status",
+        "description",
+        "links",
+        "fileReferences",
+        "notes",
+        "updatedBy",
+        "updatedAt",
+        "submittedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only activity log for audit submission actions.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "Action description.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Related category ID or system.",
+          "enum": [
+            "workflow",
+            "applications",
+            "regulations",
+            "strategic_plan",
+            "meeting_minutes",
+            "system"
+          ]
+        },
+        "performedBy": {
+          "type": "string",
+          "description": "Email of the user performing the action.",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the action."
+        }
+      },
+      "required": ["action", "categoryId", "performedBy", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/authorized_users/{emailId}": {
+      "schema": { "$ref": "#/entities/AuthorizedUser" },
+      "description": "Authoritative allowlist of approved users and roles."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Synced Firebase user profiles keyed by UID."
+    },
+    "/audit_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/AuditSubmissionRecord" },
+      "description": "The 5 audit topic submission records."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail records."
+    }
+  }
+}

@@ -1,0 +1,419 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string
+        && emailId.size() >= 5
+        && emailId.size() <= 128
+        && emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 128;
+    }
+
+    function currentEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() && currentEmail() == 'suchada.p@bu.ac.th';
+    }
+
+    function hasAuthorizedUserDoc() {
+      return exists(/databases/$(database)/documents/authorized_users/$(currentEmail()));
+    }
+
+    function authorizedUserDoc() {
+      return get(/databases/$(database)/documents/authorized_users/$(currentEmail())).data;
+    }
+
+    function trustedRole() {
+      return isBootstrapAdmin()
+        ? 'admin'
+        : (
+          hasAuthorizedUserDoc() &&
+          authorizedUserDoc().active == true &&
+          authorizedUserDoc().role in ['admin', 'auditor', 'auditee']
+            ? authorizedUserDoc().role
+            : ''
+        );
+    }
+
+    function isActiveAuthorizedUser() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        hasAuthorizedUserDoc() &&
+        authorizedUserDoc().active == true &&
+        authorizedUserDoc().role in ['admin', 'auditor', 'auditee']
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        hasAuthorizedUserDoc() &&
+        authorizedUserDoc().active == true &&
+        authorizedUserDoc().role == 'admin'
+      );
+    }
+
+    function isAuditor() {
+      return isSignedIn() &&
+        hasAuthorizedUserDoc() &&
+        authorizedUserDoc().active == true &&
+        authorizedUserDoc().role == 'auditor';
+    }
+
+    function isAuditee() {
+      return isSignedIn() &&
+        hasAuthorizedUserDoc() &&
+        authorizedUserDoc().active == true &&
+        authorizedUserDoc().role == 'auditee';
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidAuthorizedUser(data, emailId) {
+      return data.keys().hasAll([
+          'email',
+          'displayName',
+          'role',
+          'active',
+          'createdAt',
+          'updatedAt',
+          'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'email',
+          'displayName',
+          'role',
+          'active',
+          'unitName',
+          'createdAt',
+          'updatedAt',
+          'updatedByUid'
+        ])
+        && data.email is string
+        && data.email == emailId
+        && isValidEmailId(data.email)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.role in ['admin', 'auditor', 'auditee']
+        && data.active is bool
+        && (!('unitName' in data) || (data.unitName is string && data.unitName.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedByUid is string
+        && data.updatedByUid == request.auth.uid
+        && isValidId(data.updatedByUid);
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'role',
+          'isActive',
+          'lastLoginAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'role',
+          'isActive',
+          'lastLoginAt',
+          'createdAt'
+        ])
+        && data.uid is string
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.email is string
+        && isValidEmailId(data.email)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.role in ['admin', 'auditor', 'auditee']
+        && data.isActive is bool
+        && data.lastLoginAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExternalLinkList(links) {
+      return links is list
+        && links.size() <= 50
+        && (
+          links.size() == 0 || (
+            links[0] is map &&
+            links[0].keys().hasAll(['id', 'title', 'url', 'yearBE']) &&
+            links[0].keys().hasOnly(['id', 'title', 'url', 'yearBE']) &&
+            links[0].id is string &&
+            links[0].id.size() >= 1 &&
+            links[0].id.size() <= 64 &&
+            links[0].title is string &&
+            links[0].title.size() >= 1 &&
+            links[0].title.size() <= 200 &&
+            links[0].url is string &&
+            links[0].url.size() >= 1 &&
+            links[0].url.size() <= 1000 &&
+            links[0].yearBE is number &&
+            links[0].yearBE >= 2500 &&
+            links[0].yearBE <= 2700
+          )
+        );
+    }
+
+    function isValidFileRefList(fileRefs) {
+      return fileRefs is list
+        && fileRefs.size() <= 50
+        && (
+          fileRefs.size() == 0 || (
+            fileRefs[0] is map &&
+            fileRefs[0].keys().hasAll(['id', 'fileName', 'fileUrl', 'notes']) &&
+            fileRefs[0].keys().hasOnly(['id', 'fileName', 'fileUrl', 'notes']) &&
+            fileRefs[0].id is string &&
+            fileRefs[0].id.size() >= 1 &&
+            fileRefs[0].id.size() <= 64 &&
+            fileRefs[0].fileName is string &&
+            fileRefs[0].fileName.size() >= 1 &&
+            fileRefs[0].fileName.size() <= 240 &&
+            fileRefs[0].fileUrl is string &&
+            fileRefs[0].fileUrl.size() <= 1000 &&
+            fileRefs[0].notes is string &&
+            fileRefs[0].notes.size() <= 500
+          )
+        );
+    }
+
+    function isValidAuditSubmission(data) {
+      return data.keys().hasAll([
+          'categoryId',
+          'categoryTitleTh',
+          'status',
+          'description',
+          'links',
+          'fileReferences',
+          'notes',
+          'updatedBy',
+          'updatedAt',
+          'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'categoryId',
+          'categoryTitleTh',
+          'status',
+          'description',
+          'links',
+          'fileReferences',
+          'notes',
+          'updatedBy',
+          'updatedAt',
+          'submittedAt'
+        ])
+        && data.categoryId in ['workflow', 'applications', 'regulations', 'strategic_plan', 'meeting_minutes']
+        && data.categoryTitleTh is string
+        && data.categoryTitleTh.size() >= 1
+        && data.categoryTitleTh.size() <= 200
+        && data.status in ['not_started', 'in_progress', 'draft', 'submitted']
+        && data.description is string
+        && data.description.size() <= 4000
+        && isValidExternalLinkList(data.links)
+        && isValidFileRefList(data.fileReferences)
+        && data.notes is string
+        && data.notes.size() <= 4000
+        && data.updatedBy is string
+        && isValidEmailId(data.updatedBy)
+        && data.updatedAt is timestamp
+        && (
+          (data.status == 'submitted' && data.submittedAt is timestamp) ||
+          (data.status != 'submitted' && data.submittedAt == null)
+        );
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'categoryId', 'performedBy', 'timestamp'])
+        && data.keys().hasOnly(['action', 'categoryId', 'performedBy', 'timestamp'])
+        && data.action is string
+        && data.action.size() >= 1
+        && data.action.size() <= 160
+        && data.categoryId in ['workflow', 'applications', 'regulations', 'strategic_plan', 'meeting_minutes', 'system']
+        && data.performedBy is string
+        && isValidEmailId(data.performedBy)
+        && data.timestamp is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Authoritative Authorized Users & Roles (PII isolated; only Admins can list/write)
+    match /authorized_users/{emailId} {
+      allow get: if isSignedIn() && isValidEmailId(emailId) && (emailId == currentEmail() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidEmailId(emailId)
+        && isValidAuthorizedUser(incoming(), emailId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidEmailId(emailId)
+        && isValidAuthorizedUser(incoming(), emailId)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'role',
+          'active',
+          'unitName',
+          'updatedAt',
+          'updatedByUid'
+        ]);
+      allow delete: if isSignedIn()
+        && isValidEmailId(emailId)
+        && emailId != 'suchada.p@bu.ac.th'
+        && isAdmin();
+    }
+
+    // 2. Synced User Profiles keyed by Firebase Auth UID (Self-escalation prevented via trustedRole())
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time
+        && (
+          (
+            uid == request.auth.uid &&
+            incoming().email == currentEmail() &&
+            isActiveAuthorizedUser() &&
+            incoming().role == trustedRole() &&
+            incoming().isActive == true
+          ) ||
+          isAdmin()
+        );
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastLoginAt == request.time
+        && (
+          (
+            uid == request.auth.uid &&
+            isActiveAuthorizedUser() &&
+            incoming().role == trustedRole() &&
+            incoming().isActive == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'role',
+              'isActive',
+              'lastLoginAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'role',
+              'isActive',
+              'lastLoginAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(uid) && uid != request.auth.uid && isAdmin();
+    }
+
+    // 3. Module 3 Audit Submissions (5 canonical categories)
+    match /audit_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isActiveAuthorizedUser();
+      allow list: if isActiveAuthorizedUser()
+        && existing().categoryId in ['workflow', 'applications', 'regulations', 'strategic_plan', 'meeting_minutes'];
+      allow create: if isSignedIn()
+        && isValidId(submissionId)
+        && isValidAuditSubmission(incoming())
+        && incoming().categoryId == submissionId
+        && incoming().updatedBy == currentEmail()
+        && incoming().updatedAt == request.time
+        && (isAuditee() || isAdmin());
+      allow update: if isSignedIn()
+        && isValidId(submissionId)
+        && isValidAuditSubmission(incoming())
+        && incoming().categoryId == existing().categoryId
+        && incoming().updatedBy == currentEmail()
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'categoryTitleTh',
+              'status',
+              'description',
+              'links',
+              'fileReferences',
+              'notes',
+              'updatedBy',
+              'updatedAt',
+              'submittedAt'
+            ])
+          ) ||
+          (
+            isAuditee() &&
+            existing().status != 'submitted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'description',
+              'links',
+              'fileReferences',
+              'notes',
+              'updatedBy',
+              'updatedAt',
+              'submittedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(submissionId) && isAdmin();
+    }
+
+    // 4. Append-Only Audit Logs
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isActiveAuthorizedUser();
+      allow list: if isAdmin() || isAuditor() || (isAuditee() && existing().performedBy == currentEmail());
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().performedBy == currentEmail()
+        && incoming().timestamp == request.time
+        && (isAuditee() || isAdmin());
+      allow update, delete: if false;
+    }
+  }
+}
